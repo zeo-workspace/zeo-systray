@@ -393,3 +393,8 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo audit
 ```
+
+## License
+
+Apache-2.0 — see [`LICENSE`](LICENSE). Contributions made while the project was under the
+MIT License keep it too; [`NOTICE`](NOTICE) says which.
