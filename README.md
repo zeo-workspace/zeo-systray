@@ -8,7 +8,9 @@ It is an unofficial project, not affiliated with or endorsed by Anthropic.
 
 > Despite the name, this does **not** require the `zeo` editor, or any editor.
 > It is fed by Claude Code hooks, so it covers every session: your editor's
-> agent panel and the ones you start in a terminal, equally.
+> agent panel and the ones you start in a terminal, equally. Zeo, when it is
+> running, also sends it [background task outcomes](#background-task-outcomes)
+> over the same socket; without Zeo, that is the only part you miss.
 
 ## How it works
 
@@ -138,7 +140,7 @@ same rule as the default link.
 To silence the popups of those other sessions altogether, start the daemon with
 `ZEO_SYSTRAY_ZEO_ONLY=1`. They still land in **Recent notifications**.
 
-The marker needs a Zeo that sets it (the `zed-patches` series, story 050). With
+The marker needs a Zeo that sets it (the [`zeo-patches`](https://github.com/zeo-workspace/zeo-patches) series, story 050). With
 an older Zeo, or with plain Zed, no session carries it.
 
 ### A custom opener
