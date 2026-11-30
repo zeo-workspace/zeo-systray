@@ -1,0 +1,10 @@
+{
+  "jail": "blocked",
+  "session_id": "sess-039",
+  "cwd": "/home/user/zed-patches",
+  "project": "zed-patches",
+  "host": "example.com",
+  "port": 443,
+  "count": 3,
+  "reason": "not-in-allowlist"
+}

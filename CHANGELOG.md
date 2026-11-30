@@ -16,6 +16,20 @@ in `zed-patches`, and it needs this daemon at 0.3.0 or later.
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-11-30
+
+### Added
+
+- **Jail notices from Zeo** (Zeo 0.39.0, patch `0225`). When an agent's jail refuses a
+  connection, Zeo groups the refusals by host and minute and sends one `jail` datagram per
+  group -- `{"jail":"blocked", session_id, cwd, project, host, port, count, reason}`. The tray
+  shows "Jail blocked example.com:443 — project" with the attempts and ai-jail's reason, records
+  it in the history, and, when Zeo named the thread, offers to open it: the decision -- Allow for
+  This Project or Ignore -- is the card in that thread. Muting silences the popup and keeps the
+  record, as for every other notice. The shape is pinned by `tests/fixtures/jail-notice.json`,
+  byte-identical in `zed-patches`. A daemon older than 0.6.0 discards the datagram as
+  malformed, and Zeo without a daemon sends nothing.
+
 ## [0.5.0] — 2026-11-09
 
 ### Changed

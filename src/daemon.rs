@@ -78,6 +78,20 @@ pub fn run(demo: bool) -> Result<(), Box<dyn std::error::Error>> {
         };
 
         let notifications = match datagram {
+            Datagram::Jail(notice) => {
+                tracing::info!(
+                    kind = ?notice.jail,
+                    project = %notice.project,
+                    host = %notice.host,
+                    port = notice.port,
+                    count = notice.count,
+                    reason = %notice.reason,
+                    "jail notice"
+                );
+                handle.update(|tray: &mut AgentTray| {
+                    tray.state.apply_jail(notice).into_iter().collect()
+                })
+            }
             Datagram::Task(task) => {
                 tracing::info!(
                     outcome = task.task_outcome.as_str(),

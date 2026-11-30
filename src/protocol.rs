@@ -2,7 +2,8 @@
 //!
 //! Two shapes live here. [`HookInput`] is what Claude Code hands the hook on
 //! stdin; [`Event`] is the much smaller thing we put on the socket. Zeo sends a
-//! third, [`TaskOutcome`], when a background task it watches ends.
+//! third, [`TaskOutcome`], when a background task it watches ends, and a
+//! fourth, [`JailNotice`], when an agent's jail blocked a connection.
 //!
 //! The gap between them is deliberate and is the privacy boundary of this
 //! program: a hook payload can carry `last_assistant_message`, tool inputs and
@@ -159,17 +160,51 @@ pub struct TaskOutcome {
     pub duration_ms: u64,
 }
 
+/// What a jail notice reports. One kind today; the enum keeps the wire word
+/// checked, so an unknown kind is a datagram that does not parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JailNoticeKind {
+    /// ai-jail's egress proxy refused connections to one host and port.
+    Blocked,
+}
+
+/// A jail Zeo runs blocked something (Zeo 0.39.0, patch `0225`). Zeo groups the
+/// blocked connections by host and minute and sends one of these per group.
+///
+/// Same privacy boundary as the others: a path, a project label, the host and
+/// port the agent tried, a count and ai-jail's reason word. Never a URL path,
+/// a header or a request body: ai-jail's egress log has none of them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JailNotice {
+    /// The discriminating field: no other shape has it.
+    pub jail: JailNoticeKind,
+    /// The thread's session, for the history row to open; empty when Zeo has
+    /// no thread to name.
+    pub session_id: String,
+    pub cwd: String,
+    pub project: String,
+    pub host: String,
+    pub port: u16,
+    /// Connections refused in the group.
+    pub count: u32,
+    /// ai-jail's reason: `not-in-allowlist`, `forbidden-address-range`, ...
+    pub reason: String,
+}
+
 /// Everything the socket accepts. Untagged, so an `Event` datagram from a
 /// `notify` built before usage or tasks existed still parses.
 ///
 /// serde tries the variants in order and takes the first that parses, so
-/// `Task` comes first: its required `task_outcome` is a field neither other
+/// `Jail` and `Task` come first, each claiming only a payload with its own
+/// discriminating field (`jail`, `task_outcome`). For `Task`: its required `task_outcome` is a field neither other
 /// shape has, which means it can only claim a payload that carries it — even
 /// one that also carries every field of an `Event`. Legacy `Event` and `Usage`
 /// datagrams fall through to their own variant unchanged.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Datagram {
+    Jail(JailNotice),
     Task(TaskOutcome),
     Event(Event),
     Usage(crate::usage::UsageReport),
@@ -418,4 +453,5 @@ mod tests {
     }
 
     include!("protocol_task_tests.rs");
+    include!("protocol_jail_tests.rs");
 }

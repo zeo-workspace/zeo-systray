@@ -10,7 +10,8 @@ It is an unofficial project, not affiliated with or endorsed by Anthropic.
 > It is fed by Claude Code hooks, so it covers every session: your editor's
 > agent panel and the ones you start in a terminal, equally. Zeo, when it is
 > running, also sends it [background task outcomes](#background-task-outcomes)
-> over the same socket; without Zeo, that is the only part you miss.
+> and [jail notices](#jail-notices) over the same socket; without Zeo, those
+> are the only parts you miss.
 
 ## How it works
 
@@ -311,6 +312,37 @@ A popup titled `Task failed — zed-patches` should appear, and the daemon logs 
 `task outcome` line with the outcome, session, task, project and duration. A
 payload it cannot parse is logged as `discarded malformed datagram` and
 dropped — that line is the first place to look when nothing shows.
+
+## Jail notices
+
+Since 0.6.0. When Zeo runs its agents in ai-jail, the jail's egress proxy refuses
+connections to hosts the project does not allow. Zeo reads those refusals back,
+groups them by host and minute, and -- when the thread is out of view -- sends
+the tray one **jail datagram** per group. `tests/fixtures/jail-notice.json`:
+
+```json
+{
+  "jail": "blocked",
+  "session_id": "sess-039",
+  "cwd": "/home/user/zed-patches",
+  "project": "zed-patches",
+  "host": "example.com",
+  "port": 443,
+  "count": 3,
+  "reason": "not-in-allowlist"
+}
+```
+
+| | |
+|---|---|
+| Title | `Jail blocked <host>:<port> — <project>` |
+| Body | `<n> attempts · <reason>`, ai-jail's reason word |
+| Button | **Open thread**, when Zeo named the thread: the choice -- Allow for This Project or Ignore -- is the card beside the thread's lock |
+
+`jail` is what tells it apart from the other datagrams. A notice is not
+*critical*: the agent goes on without the host. It carries the host and port the
+agent tried, never a URL path, header or body -- ai-jail's egress log records
+none of them. Test it by hand as above, with `jail-notice.json`.
 
 ## Install
 

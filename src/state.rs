@@ -585,6 +585,9 @@ pub(crate) mod tests_support {
     }
 }
 
+#[path = "state_jail.rs"]
+mod jail;
+
 #[cfg(test)]
 mod tests {
     use super::tests_support::event;
