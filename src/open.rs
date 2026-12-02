@@ -58,13 +58,50 @@ pub fn opens_any_session(template: Option<&str>) -> bool {
 /// The command used when `ZEO_SYSTRAY_OPEN_CMD` is unset: the first editor
 /// CLI on `PATH`, else `xdg-open`.
 fn default_open_cmd() -> String {
+    let program = editor_cli(&path_dirs()).unwrap_or("xdg-open");
+    format!("{program} {DEFAULT_LINK}")
+}
+
+fn path_dirs() -> Vec<std::path::PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let dirs: Vec<std::path::PathBuf> = std::env::split_paths(&path).collect();
-    let program = EDITOR_CLIS
+    std::env::split_paths(&path).collect()
+}
+
+/// The first of [`EDITOR_CLIS`] found in `dirs`.
+fn editor_cli(dirs: &[std::path::PathBuf]) -> Option<&'static str> {
+    EDITOR_CLIS
         .into_iter()
         .find(|cli| dirs.iter().any(|dir| dir.join(cli).is_file()))
-        .unwrap_or("xdg-open");
-    format!("{program} {DEFAULT_LINK}")
+}
+
+/// Zeo's Claude Accounts settings page (patch `0219`, the setting path
+/// `zed_actions::KYOMEI_ACCOUNTS_SETTINGS_PATH`), as Zed's own settings deep
+/// link: `zed://settings/<path>` opens the settings window at that setting.
+const ACCOUNTS_SETTINGS_PATH: &str = "claude_accounts.default";
+
+/// The command that opens the Claude Accounts settings: the editor CLI with
+/// the `zed://` link, which Zeo accepts in both spellings. Without a CLI on
+/// `PATH`, `xdg-open` with the `zeo://` spelling -- the scheme Zeo registers
+/// with the desktop, so the desktop can find it at all.
+fn accounts_settings_command(dirs: &[std::path::PathBuf]) -> (String, Vec<String>) {
+    match editor_cli(dirs) {
+        Some(cli) => (
+            cli.to_string(),
+            vec![format!("zed://settings/{ACCOUNTS_SETTINGS_PATH}")],
+        ),
+        None => (
+            "xdg-open".to_string(),
+            vec![format!("zeo://settings/{ACCOUNTS_SETTINGS_PATH}")],
+        ),
+    }
+}
+
+/// Opens Zeo's Claude Accounts settings, where an account kyomei reported is
+/// logged in again.
+pub fn claude_accounts() {
+    let (program, args) = accounts_settings_command(&path_dirs());
+    tracing::info!(program = %program, "opening the Claude Accounts settings");
+    spawn_detached(program, args, String::from("claude-accounts"));
 }
 
 /// Spawns the configured opener for a session.
@@ -89,9 +126,14 @@ pub fn session(session_id: &str, cwd: &str) {
     };
     let args: Vec<String> = parts.collect();
 
-    let (program, args) = escape_sandbox(program, args, under_systemd());
-
     tracing::info!(program = %program, session = %session_id, "opening session");
+    spawn_detached(program, args, session_id.to_string());
+}
+
+/// Spawns an opener outside the daemon's sandbox, detached and silent. `what`
+/// names it in the log: a session id, or what else was opened.
+fn spawn_detached(program: String, args: Vec<String>, what: String) {
+    let (program, args) = escape_sandbox(program, args, under_systemd());
 
     // Detached and silent: the tray must not gain a zombie child, and the
     // opener's own chatter has no business in the journal.
@@ -107,10 +149,9 @@ pub fn session(session_id: &str, cwd: &str) {
             // opener's output is discarded, so its exit status is the only
             // trace of a failure -- a systemd-run that cannot reach the user
             // bus otherwise fails without a word.
-            let session = session_id.to_string();
             std::thread::spawn(move || match child.wait() {
                 Ok(status) if !status.success() => {
-                    tracing::warn!(program = %program, %status, session = %session, "opener failed");
+                    tracing::warn!(program = %program, %status, target = %what, "opener failed");
                 }
                 Ok(_) => {}
                 Err(error) => {
@@ -171,7 +212,29 @@ fn escape_sandbox(
 
 #[cfg(test)]
 mod tests {
-    use super::{escape_sandbox, opens_any_session, query_encode};
+    use super::{accounts_settings_command, escape_sandbox, opens_any_session, query_encode};
+
+    /// kyomei's account notice opens the Claude Accounts settings through the
+    /// editor CLI, as the `zed://` settings link Zeo's settings window reads.
+    #[test]
+    fn the_accounts_settings_open_through_the_editor_cli() {
+        let dir = std::env::temp_dir().join(format!("zeo-systray-cli-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::fs::write(dir.join("zeo"), b"").expect("fake cli");
+        let (program, args) = accounts_settings_command(std::slice::from_ref(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(program, "zeo");
+        assert_eq!(args, vec!["zed://settings/claude_accounts.default"]);
+    }
+
+    /// Without an editor CLI the desktop is asked, and it knows Zeo only by
+    /// the scheme Zeo registers.
+    #[test]
+    fn without_an_editor_cli_xdg_open_gets_the_zeo_scheme() {
+        let (program, args) = accounts_settings_command(&[]);
+        assert_eq!(program, "xdg-open");
+        assert_eq!(args, vec!["zeo://settings/claude_accounts.default"]);
+    }
 
     /// Story 050, round 2: an opener that still takes `{session}` -- the KDE
     /// raise script this package ships -- opens a Zeo thread and needs one

@@ -88,6 +88,12 @@ impl ksni::Tray for AgentTray {
             // Sessions first, then one line per usage window: the tooltip is
             // where a glance should answer "how much is left".
             description: std::iter::once(self.state.summary())
+                .chain(
+                    self.state
+                        .account_alerts()
+                        .into_iter()
+                        .map(|alert| alert.menu_label()),
+                )
                 .chain(self.state.usage_lines())
                 .collect::<Vec<_>>()
                 .join("\n"),
@@ -98,6 +104,30 @@ impl ksni::Tray for AgentTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let mut items: Vec<MenuItem<Self>> = Vec::new();
+
+        // Accounts that need a login come first: every agent on one stops when
+        // its token runs out. A click opens Zeo's Claude Accounts settings and
+        // takes the row away -- kyomei says so again tomorrow if it still needs
+        // one.
+        let alerts = self.state.account_alerts();
+        if !alerts.is_empty() {
+            for alert in alerts {
+                let number = alert.number;
+                items.push(
+                    StandardItem {
+                        label: alert.menu_label(),
+                        icon_name: "dialog-error".into(),
+                        activate: Box::new(move |tray: &mut Self| {
+                            tray.state.dismiss_account(number);
+                            open::claude_accounts();
+                        }),
+                        ..Default::default()
+                    }
+                    .into(),
+                );
+            }
+            items.push(MenuItem::Separator);
+        }
 
         // Live sessions. No status icon on these rows: the label already says
         // the state in words, and a theme icon that renders on some rows and

@@ -4,7 +4,7 @@
 //! would show stale work after a reboot, and the transcripts are the record —
 //! this is a view, not a store.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::SystemTime;
 
 use crate::protocol::{Event, EventKind, Outcome, TaskOutcome, ZEO_CLIENT};
@@ -171,6 +171,8 @@ pub struct TrayState {
     /// Plan usage windows. Account-wide, so they live beside the sessions
     /// rather than in any one of them.
     usage: UsageTracker,
+    /// kyomei accounts that need a login, by slot number (see `state_account`).
+    accounts: BTreeMap<u32, account::AccountAlert>,
 }
 
 impl TrayState {
@@ -269,6 +271,7 @@ impl TrayState {
                     cwd: String::new(),
                     openable: false,
                     open_button: false,
+                    opens_settings: false,
                 }
             })
             .collect();
@@ -315,6 +318,7 @@ impl TrayState {
             openable: true,
             // An outcome: the history row opens it, the popup does not (§5.4).
             open_button: false,
+            opens_settings: false,
         };
         self.record(&notification);
         // Same rule as `apply`: muting silences the popup, never the record.
@@ -386,9 +390,14 @@ impl TrayState {
     /// Worst-first: one session needing you outranks nine that are merely
     /// running, because that is the one with a person blocked on it. Falls
     /// back to `Done` when there is nothing to say.
+    ///
+    /// An account that needs a login counts as needing you too: every agent on
+    /// it stops when its token runs out, whether or not one is running now.
     pub fn aggregate(&self) -> SessionStatus {
+        let accounts = (!self.account_alerts().is_empty()).then_some(SessionStatus::NeedsYou);
         self.sessions()
             .map(|session| session.status)
+            .chain(accounts)
             .max()
             .unwrap_or(SessionStatus::Done)
     }
@@ -456,6 +465,9 @@ pub struct Notification {
     /// the operator away from whatever they were doing (Zeo next proposal §5.4,
     /// decided in §12-8); its history row still opens the thread.
     pub open_button: bool,
+    /// Whether the popup offers Zeo's Claude Accounts settings instead of a
+    /// thread: an account notice from kyomei, which no session owns.
+    pub opens_settings: bool,
 }
 
 /// Decides whether a transition deserves a desktop notification.
@@ -501,6 +513,7 @@ fn notification_for(
             cwd: event.cwd.clone(),
             openable,
             open_button: openable && waits_for_action,
+            opens_settings: false,
         })
     };
 
@@ -587,6 +600,9 @@ pub(crate) mod tests_support {
 
 #[path = "state_jail.rs"]
 mod jail;
+
+#[path = "state_account.rs"]
+pub mod account;
 
 #[cfg(test)]
 mod tests {

@@ -78,6 +78,21 @@ pub fn run(demo: bool) -> Result<(), Box<dyn std::error::Error>> {
         };
 
         let notifications = match datagram {
+            Datagram::Account(notice) => {
+                // The number and the reason only: an alias is free text the
+                // operator typed, and the journal has no use for it.
+                tracing::info!(
+                    account = notice.account_needs_login.number,
+                    reason = ?notice.account_needs_login.reason(),
+                    "account notice"
+                );
+                handle.update(|tray: &mut AgentTray| {
+                    tray.state
+                        .apply_account(notice.account_needs_login)
+                        .into_iter()
+                        .collect()
+                })
+            }
             Datagram::Jail(notice) => {
                 tracing::info!(
                     kind = ?notice.jail,

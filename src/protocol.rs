@@ -3,7 +3,8 @@
 //! Two shapes live here. [`HookInput`] is what Claude Code hands the hook on
 //! stdin; [`Event`] is the much smaller thing we put on the socket. Zeo sends a
 //! third, [`TaskOutcome`], when a background task it watches ends, and a
-//! fourth, [`JailNotice`], when an agent's jail blocked a connection.
+//! fourth, [`JailNotice`], when an agent's jail blocked a connection. kyomei
+//! sends a fifth, [`AccountNotice`], when an account it holds needs a login.
 //!
 //! The gap between them is deliberate and is the privacy boundary of this
 //! program: a hook payload can carry `last_assistant_message`, tool inputs and
@@ -192,18 +193,65 @@ pub struct JailNotice {
     pub reason: String,
 }
 
+/// Why kyomei says an account needs the operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginReason {
+    /// The refresh token was refused for good: only a fresh login brings the
+    /// account back.
+    Refused,
+    /// Renewals keep failing for a reason that may pass (network, 5xx), and
+    /// the access token has under half an hour left.
+    RenewalFailing,
+}
+
+/// One account kyomei holds, as its notice names it: a slot number and an
+/// optional alias. Never an e-mail, an account id or a token -- kyomei sends
+/// none, and serde drops any extra field a sender adds anyway.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountNeedsLogin {
+    pub number: u32,
+    #[serde(default)]
+    pub alias: Option<String>,
+    /// `refused` or `renewal_failing`. Kept as the wire word rather than an
+    /// enum so a reason kyomei adds later still delivers the notice instead of
+    /// failing to parse; [`AccountNeedsLogin::reason`] reads it.
+    #[serde(default)]
+    pub reason: String,
+}
+
+impl AccountNeedsLogin {
+    /// The reason, with anything unknown read as the stronger one: a notice
+    /// that may mean "log in again" must not be shown as a passing problem.
+    pub fn reason(&self) -> LoginReason {
+        match self.reason.as_str() {
+            "renewal_failing" => LoginReason::RenewalFailing,
+            _ => LoginReason::Refused,
+        }
+    }
+}
+
+/// kyomei (the Claude credential keyring Zeo logs its jails in with) reports
+/// that one of its accounts needs a login. It sends this only after a failed
+/// renewal, at most once a day per account.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountNotice {
+    /// The discriminating field: no other shape has it.
+    pub account_needs_login: AccountNeedsLogin,
+}
+
 /// Everything the socket accepts. Untagged, so an `Event` datagram from a
 /// `notify` built before usage or tasks existed still parses.
 ///
 /// serde tries the variants in order and takes the first that parses, so
-/// `Jail` and `Task` come first, each claiming only a payload with its own
-/// discriminating field (`jail`, `task_outcome`). For `Task`: its required `task_outcome` is a field neither other
+/// `Account`, `Jail` and `Task` come first, each claiming only a payload with
+/// its own discriminating field (`account_needs_login`, `jail`, `task_outcome`). For `Task`: its required `task_outcome` is a field neither other
 /// shape has, which means it can only claim a payload that carries it — even
 /// one that also carries every field of an `Event`. Legacy `Event` and `Usage`
 /// datagrams fall through to their own variant unchanged.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(untagged)]
 pub enum Datagram {
+    Account(AccountNotice),
     Jail(JailNotice),
     Task(TaskOutcome),
     Event(Event),
@@ -454,4 +502,5 @@ mod tests {
 
     include!("protocol_task_tests.rs");
     include!("protocol_jail_tests.rs");
+    include!("protocol_account_tests.rs");
 }

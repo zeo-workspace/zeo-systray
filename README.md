@@ -344,6 +344,28 @@ the tray one **jail datagram** per group. `tests/fixtures/jail-notice.json`:
 agent tried, never a URL path, header or body -- ai-jail's egress log records
 none of them. Test it by hand as above, with `jail-notice.json`.
 
+## Account notices
+
+Unreleased. kyomei, the credential keyring Zeo logs its agents in with, sends one
+**account datagram** after a failed renewal, at most once a day per account.
+`tests/fixtures/account-needs-login.json`:
+
+```json
+{"account_needs_login":{"number":2,"alias":"work","reason":"refused"}}
+```
+
+| | |
+|---|---|
+| Title | `Claude account <n> (<alias>) needs login`, or `... cannot renew` for `renewal_failing` |
+| Body | what to do: log in again in Zeo's Claude Accounts settings, or `kyomei add` |
+| Button | **Open Claude Accounts**: `zeo zed://settings/claude_accounts.default` |
+| Menu | a row at the top until clicked (it opens the same settings) or 25 hours pass |
+
+`account_needs_login` is what tells it apart from the other datagrams. The popup is
+*critical* -- every agent on the account stops when its token runs out -- and the icon
+asks for attention while a row is up. It names the account by slot number and alias,
+never an e-mail or a token. Test it by hand as above, with `account-needs-login.json`.
+
 ## Install
 
 ```sh

@@ -16,6 +16,23 @@ in `zed-patches`, and it needs this daemon at 0.3.0 or later.
 
 ## [Unreleased]
 
+### Added
+
+- **Account notices from kyomei.** kyomei (the Claude credential keyring Zeo logs its agents in
+  with) sends `{"account_needs_login":{"number":N,"alias":"work","reason":"refused"}}` after a
+  failed renewal -- `refused` when only a fresh login brings the account back,
+  `renewal_failing` when renewals keep failing with under half an hour left -- at most once a
+  day per account. The tray shows a popup ("Claude account 2 (work) needs login", critical, so it
+  waits for you) with **Open Claude Accounts**, a row at the top of the menu, a tooltip line
+  and a history entry, and the icon asks for attention while the row is up. The button and
+  the row open Zeo's Claude Accounts settings (`zeo zed://settings/claude_accounts.default`,
+  else `xdg-open zeo://settings/...`); clicking the row also takes it away, and an unclicked row
+  goes after 25 hours, since kyomei repeats the notice daily while the account stays broken.
+  The notice names the account by number and alias only, and an unknown `reason` reads as
+  `refused`. The shape is pinned by `tests/fixtures/account-needs-login.json`, byte-identical
+  in kyomei's `internal/platform/testdata`. A daemon without this variant discards the
+  datagram as malformed.
+
 ## [0.6.0] — 2026-11-30
 
 ### Added

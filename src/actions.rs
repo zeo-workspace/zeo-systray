@@ -34,9 +34,11 @@ const SERVER_INTERFACE: &str = "org.freedesktop.Notifications";
 
 /// Where a click on a notification should go.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Target {
-    pub session_id: String,
-    pub cwd: String,
+pub enum Target {
+    /// The agent thread a session notice is about.
+    Session { session_id: String, cwd: String },
+    /// Zeo's Claude Accounts settings, for an account notice from kyomei.
+    ClaudeAccounts,
 }
 
 #[derive(Debug)]
@@ -129,20 +131,22 @@ impl Actions {
         // The button, not the history row: an outcome's popup carries no button, but its
         // history row still opens the thread (§5.4).
         let has_thread = notification.open_button && !notification.session_id.is_empty();
-        match futures_lite::future::block_on(self.notify(notification, has_thread)) {
-            Ok((id, server)) if has_thread => {
+        let target = if notification.opens_settings {
+            Some(Target::ClaudeAccounts)
+        } else {
+            has_thread.then(|| Target::Session {
+                session_id: notification.session_id.clone(),
+                cwd: notification.cwd.clone(),
+            })
+        };
+        let shown = futures_lite::future::block_on(self.notify(notification, target.as_ref()));
+        match (shown, target) {
+            (Ok((id, server)), Some(target)) => {
                 tracing::debug!(id, server = %server, session = %notification.session_id, "notification registered");
-                self.lock().register(
-                    id,
-                    server,
-                    Target {
-                        session_id: notification.session_id.clone(),
-                        cwd: notification.cwd.clone(),
-                    },
-                );
+                self.lock().register(id, server, target);
             }
-            Ok(_) => {}
-            Err(error) => tracing::warn!(
+            (Ok(_), None) => {}
+            (Err(error), _) => tracing::warn!(
                 %error,
                 session = %notification.session_id,
                 "could not show desktop notification"
@@ -156,18 +160,23 @@ impl Actions {
     async fn notify(
         &self,
         notification: &Notification,
-        has_thread: bool,
+        target: Option<&Target>,
     ) -> zbus::Result<(u32, String)> {
         // One action, and it is the one thing you want from a notification
         // about an agent: get back to the conversation it is about. A usage
-        // alert is about the account and has no thread to go back to.
-        let actions: &[&str] = if has_thread {
-            &["open", "Open thread"]
-        } else {
-            &[]
+        // alert is about the account and has no thread to go back to; an
+        // account that needs a login goes to where it is logged in again.
+        let actions: &[&str] = match target {
+            Some(Target::Session { .. }) => &["open", "Open thread"],
+            Some(Target::ClaudeAccounts) => &["open", "Open Claude Accounts"],
+            None => &[],
         };
-        let (urgency, timeout) =
-            urgency_and_timeout(notification.critical, !notification.session_id.is_empty());
+        // An account notice names no session, yet like a blocked agent it
+        // waits for a person: it stays up when critical.
+        let (urgency, timeout) = urgency_and_timeout(
+            notification.critical,
+            !notification.session_id.is_empty() || notification.opens_settings,
+        );
         let hints = HashMap::from([("urgency", Value::from(urgency))]);
 
         let reply = self
@@ -259,8 +268,12 @@ impl Actions {
                 };
                 let target = self.lock().action(sender.as_str(), id, &action);
                 tracing::debug!(id, sender = %sender, action = %action, matched = target.is_some(), "notification action");
-                if let Some(target) = target {
-                    crate::open::session(&target.session_id, &target.cwd);
+                match target {
+                    Some(Target::Session { session_id, cwd }) => {
+                        crate::open::session(&session_id, &cwd);
+                    }
+                    Some(Target::ClaudeAccounts) => crate::open::claude_accounts(),
+                    None => {}
                 }
             }
             Some("NotificationClosed") => {
@@ -298,10 +311,23 @@ mod tests {
     use super::*;
 
     fn target(session: &str) -> Target {
-        Target {
+        Target::Session {
             session_id: session.into(),
             cwd: format!("/home/user/{session}"),
         }
+    }
+
+    /// An account notice's click goes to the settings, through the same
+    /// registry rules as a thread's.
+    #[test]
+    fn an_account_notice_click_opens_the_claude_accounts_settings() {
+        let mut registry = Registry::default();
+        registry.register(3, ":1.10".into(), Target::ClaudeAccounts);
+        assert_eq!(registry.action(":1.99", 3, "open"), None);
+        assert_eq!(
+            registry.action(":1.10", 3, "open"),
+            Some(Target::ClaudeAccounts)
+        );
     }
 
     /// The defect, as measured: the server restarts, hands out an id still

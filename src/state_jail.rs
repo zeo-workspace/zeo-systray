@@ -34,6 +34,7 @@ impl TrayState {
             openable: has_thread,
             // The decision lives in the thread's card: offer to open it.
             open_button: has_thread,
+            opens_settings: false,
         };
         self.record(&notification);
         (!self.muted).then_some(notification)
