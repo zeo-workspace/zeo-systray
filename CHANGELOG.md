@@ -16,6 +16,8 @@ in `zed-patches`, and it needs this daemon at 0.3.0 or later.
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-02
+
 ### Added
 
 - **Account notices from kyomei.** kyomei (the Claude credential keyring Zeo logs its agents in
